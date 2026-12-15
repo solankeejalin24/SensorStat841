@@ -1,0 +1,239 @@
+\documentclass[12pt,letterpaper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb,graphicx,array,tabularx}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{4pt}
+\hypersetup{pdftitle={When is there enough evidence to stop trusting a sensor?},pdfauthor={Jalin Solankee}}
+\newcommand{\logit}{\operatorname{logit}}
+\newcommand{\bx}{\mathbf{x}}
+\newcommand{\bw}{\mathbf{w}}
+
+\begin{document}
+\pagestyle{empty}
+\input{cover-sheet}
+
+\clearpage
+\pagestyle{plain}
+\setcounter{page}{1}
+{\Large\bfseries When is there enough evidence to stop trusting a sensor?}\par
+STAT 841 / CM 763 \quad | \quad Fall 2026 \quad | \quad [Group number]
+
+Jalin Solankee
+
+\section*{Abstract}
+We ask whether the weights of a 16-sensor ensemble can be adapted from 30 audited labels per batch, each usable only from the next batch. Our rule, EABR, estimates each sensor's class-balanced error and lets the audits decide how strongly that estimate is pulled toward the source errors. It detects drift after one audit but does not improve prediction: mean balanced accuracy over batches 3--10 is 0.613, against 0.616 for uniform weights. Two things limit it. Sensor rankings change between batches, so by batch 10 past audits carry almost no ranking information. And even weights computed from each batch's true errors help little under our mapping. An ablation shows that a constant weak pull reproduces EABR almost exactly, so adapting the pull added nothing here. The test results are exploratory, because some test-batch diagnostics were seen before the rule was designed.
+
+\section{Introduction}
+Can a sensor-weighting rule respond to evidence of reduced predictive reliability while staying cautious when feedback is weak? We keep the supplied per-sensor classifiers fixed and change only their weights. Our approach is to (i) define reliability so that it ignores class frequencies, (ii) shrink noisy audit estimates toward source errors by an amount the audits themselves determine, and (iii) test whether the resulting sensor ranking describes the \emph{next} batch, which is what a weight must do to be useful.
+
+\section{Related Work}
+Vergara et al.~\cite{vergara} proposed classifier ensembles for gas sensor drift; we use the related UCI data \cite{data}. As described by Liu and Tang~\cite{liu}, that ensemble combines SVMs trained on successive time batches, weighted by their performance on the most recent batch; Liu and Tang instead fit each classifier's weight as a function of time. Our ensemble members are sensors, not time periods, and they are never retrained. Rodriguez-Lujan et al.~\cite{rodriguez} study which calibration experiments are most informative; here the audits are random and fixed for every method. Gama et al.~\cite{gama} survey adaptation to concept drift more generally.
+
+Two ingredients of our rule are established. Kuncheva and Rodr\'iguez~\cite{kuncheva} derive the multi-class weighted majority vote used in Section~\ref{sec:weights}. Beta-binomial shrinkage with an empirically chosen prior strength is a standard empirical Bayes device. Our contribution is combining them for class-balanced, delayed sensor audits, and the analysis of why the combination does not help.
+
+\section{Method or Analysis}
+\subsection{Fixed classifiers and protocol}
+Columns of $X\in\mathbb{R}^{128\times n}$ are observations. Sensor $s$ owns a block $\bx^{(s)}$ of eight features and has its own scaler and class-balanced multinomial logistic regression ($C=1$), giving probabilities $p_s(c\mid\bx^{(s)})$ for classes $c=0,\dots,5$. These supplied classifiers are fitted once on batches 1--2. An ensemble predicts
+\begin{equation}
+\hat y(\bx)=\arg\max_c \sum_{s=1}^{16} w_s\,p_s(c\mid\bx^{(s)}),\qquad w_s\ge0,\ \textstyle\sum_s w_s=1 .
+\end{equation}
+For $t=3,\dots,10$: compute $\bw$ from audits of batches before $t$; predict all of batch $t$; then, if $t\le9$, reveal 30 labels of batch $t$ and store them with the sensor predictions made beforehand. This gives 210 labels per audit seed. All methods share the same audit streams.
+
+\subsection{Reliability}
+We define the reliability of sensor $s$ by its class-balanced error
+\begin{equation}
+r_s=\tfrac16\textstyle\sum_{c} r_{sc},\qquad r_{sc}=P(\text{sensor } s \text{ predicts a class other than } c\mid y=c).
+\end{equation}
+A change in class proportions alone leaves $r_s$ unchanged. Let $\mu_{sc}$ be the source error on a 20\% holdout, clipped to $[0.01,0.99]$. From the audits we form discounted counts $n_c$ (labels of class $c$) and $k_{sc}$ (those sensor $s$ got wrong), where a batch counts half as much as the one after it. When past errors disagree, recent ones therefore dominate. The estimate is
+\begin{equation}
+\hat r_{sc}=\frac{m\,\mu'_{sc}+k_{sc}}{m+n_c},\qquad \hat r_s=\tfrac16\textstyle\sum_c\hat r_{sc},
+\end{equation}
+where $m$ is the strength of the pull toward the source, in pseudo-labels per class.
+
+\textbf{What supports an update.} The distinctive part of EABR is that $m$ is estimated rather than fixed:
+\begin{equation}
+\hat m=\arg\max_{m}\sum_{s}\sum_{c:n_c>0}\log\frac{B\big(m\mu_{sc}+k_{sc},\,m(1-\mu_{sc})+n_c-k_{sc}\big)}{B\big(m\mu_{sc},\,m(1-\mu_{sc})\big)}-\tfrac12(\log m-\log5)^2 ,
+\end{equation}
+over a grid on $[0.5,500]$. Audits that agree with the source favour a large $m$; audits that contradict it favour a small one; with no audits $\hat m=5$, the supplied baseline's value.
+
+\textbf{Missing classes.} If $n_c=0$, class $c$ has no direct evidence. Its prior mean moves by the sensor's average logit drift over the classes that were seen, shrunk by $m$:
+$\logit\mu'_{sc}=\logit\mu_{sc}+\sum_{n_j>0}n_j(\logit\tilde r_{sj}-\logit\mu_{sj})/(\sum_j n_j+m)$ with $\tilde r_{sj}=(k_{sj}+\frac12)/(n_j+1)$. For seen classes $\mu'_{sc}=\mu_{sc}$.
+
+\subsection{From reliability to weights}\label{sec:weights}
+If sensors err independently given the class and spread their errors evenly over the other $K-1$ classes, the optimal vote weight is $\log\{(K-1)(1-r_s)/r_s\}$ \cite{kuncheva}. We use $\tilde w_s=\max(\log\{5(1-\hat r_s)/\hat r_s\},0)$, floor it at 5\% of the largest weight so that no sensor is permanently discarded, and normalize. This is a heuristic here: the sensors are not independent, and we average probabilities instead of counting votes.
+
+\textbf{Algorithm (EABR, before predicting batch $t$).} (1) Compute $n_c,k_{sc}$ from audits of batches before $t$. (2) Choose $\hat m$ by (4). (3) Shift the prior means of unseen classes. (4) Compute $\hat r_s$ by (3). (5) Return the floored, normalized log-odds weights.
+
+\subsection{Comparisons, choices and what was seen beforehand}\label{sec:disclosure}
+Ensemble baselines are uniform weights, source weighting ($w_s\propto e^{-3\bar\mu_s}$) and audited loss (the same map after pooling audits with five source pseudo-labels per class). Two 128-feature logistic regressions give context: one fixed, and one refitted on the source data plus all past audits. The focused ablation fixes $m=20$, the best of $\{1,2,5,10,20,50\}$ by mean after-feedback balanced accuracy over the three development controls. That curve is nearly flat (0.5982--0.5999), the selection criterion was settled after the scores were seen, and EABR scored below every fixed value (0.5976).
+
+\textbf{The test comparison is exploratory, not confirmatory.} Before EABR was written, we had seen the supplied methods' test results and an oracle diagnostic computed from the true sensor errors of batches 3--10. The oracle suggested that sharper weights would help in batches 8--9, and this influenced the choice of a sharper weight map. No setting was changed after EABR's own test run. The fixed values $m=1,2,5$ were added afterwards.
+
+\section{Results}
+\subsection{Development controls}
+Classifiers are fitted on batch 1 and each control uses batch 2. \emph{Class mix} resamples 500 observations of class 0 and 100 of each other class from the same within-class pools. \emph{Permutation} permutes sensor 1's block across observations. We wrote down predictions before running EABR on the controls, but after seeing the supplied baselines' control results, so they were only partly blind.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Development controls, mean of three seeds. BA is balanced accuracy on rows excluding every copy of an audited original; weights are multiplied by 16, so 1 is uniform.}\label{tab:controls}
+\begin{tabular}{@{}lccc@{}}
+\hline
+ & Unchanged & Class mix & Permutation\\ \hline
+EABR BA, before $\to$ after feedback & .597 $\to$ .595 & .608 $\to$ .605 & .594 $\to$ .592\\
+Audited loss / source-weighted / uniform BA & .597 / .597 / .597 & .609 / .608 / .609 & .594 / .596 / .593\\
+Fixed / updated all-sensor BA & .723 / .944 & .730 / .972 & .541 / .869\\ \hline
+Sensor 1 measured error & .565 & .556 & .829\\
+Sensor 1 estimated error $\hat r_1$ & .445 & .522 & .601\\
+Sensor 1 weight, before $\to$ after & 1.09 $\to$ 0.92 & 1.09 $\to$ 0.88 & 1.09 $\to$ 0.61\\
+Estimated pull $\hat m$ & 0.90 & 0.58 & 0.93\\ \hline
+\end{tabular}
+\end{table}
+
+\textbf{Class mix.} We predicted almost no change in accuracy, which held ($-0.003$). We also predicted about 15 audits of class 0; there were 7--11, because the runner audits distinct original rows, not resampled copies. Total weight movement was larger than in the unchanged control ($L_1$ change 0.25 against 0.16). The two controls audit different rows, so we cannot separate sampling noise from other causes.
+
+\textbf{Permutation.} Sensor 1's measured error rose from 0.565 to 0.829, close to chance (0.833). Its weight fell in the predicted direction, by 44\% against 15\% without permutation. We had predicted a fall close to the floor, which was wrong. With few audits in several classes, $\hat r_1$ reached only 0.60, and drift from batch 1 to 2 had already raised the average sensor error to 0.55, so sensor 1 stood out less.
+
+\textbf{Accuracy did not respond} because the ensemble almost never recognizes classes 0 and 3 in batch 2 (recall at most 0.03 and 0.00; Table~\ref{tab:controlrecall}). No single sensor exceeds recall 0.24 and 0.04 on them, so there is no reliable sensor to move weight toward.
+
+\subsection{Chronological comparison}
+\begin{table}[!htb]
+\centering\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\caption{Balanced accuracy over the classes present, mean of three audit seeds. The last block is evaluation-only: weights computed from the predicted batch's \emph{true} sensor errors.}\label{tab:chron}
+\begin{tabular}{@{}lccccccccc@{}}
+\hline
+Batch & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & Mean\\ \hline
+EABR & .854 & .809 & .842 & .695 & .580 & .349 & .436 & .342 & .613\\
+Ablation: fixed $m=20$ & .854 & .808 & .839 & .698 & .568 & .349 & .431 & .374 & .615\\
+Audited loss & .854 & .809 & .842 & .695 & .584 & .349 & .432 & .362 & .616\\
+Source-weighted & .854 & .805 & .835 & .699 & .566 & .348 & .425 & .376 & .613\\
+Uniform & .848 & .808 & .843 & .700 & .562 & .348 & .426 & .393 & .616\\ \hline
+Fixed all-sensor & .864 & .840 & .919 & .751 & .578 & .576 & .673 & .475 & .709\\
+Updated all-sensor & .864 & .849 & .971 & .759 & .718 & .756 & .801 & .663 & .798\\ \hline
+True errors, EABR map & .856 & .798 & .845 & .685 & .623 & .379 & .451 & .410 & .631\\
+True errors, $w_s\propto e^{-20 r_s}$ & .835 & .791 & .814 & .598 & .587 & .514 & .600 & .402 & .643\\ \hline
+\end{tabular}
+\end{table}
+
+The five deployable ensembles have means within 0.003 of each other (Table~\ref{tab:chron}). The per-seed means of EABR are 0.614, 0.613 and 0.613; uniform does not use audits and scores 0.616. Seeds vary only the audit stream over one physical experiment, so they do not measure uncertainty about new drift.
+
+The all-sensor models do much better. Part of that is using all 128 features jointly: the fixed one already scores 0.709. Adding the same 210 labels raises it to 0.798, so refitting gains about 0.09 from the same labels that gave the audit-based weighting rules no overall gain.
+
+\subsection{Weights and the focused ablation}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=.72\linewidth]{figures/weight_trajectories.png}
+\caption{Sensor weights ($\times16$), mean of three seeds. EABR moves much further than the fixed-strength version.}\label{fig:weights}
+\end{figure}
+By batch 10 EABR has cut sensor 6 to 0.15 and sensor 9 to 0.25 of uniform weight, and raised sensor 12 to 1.82 (Figure~\ref{fig:weights}). With $m=20$ every weight stays within 0.73--1.19. The larger response is worth $+0.011$ in batch 7 and $+0.005$ in batch 9, and costs $-0.032$ in batch 10; each sign is the same in all three seeds. Over all batches the net difference is $-0.002$.
+
+\textbf{Is it the adaptation, or only the weaker pull?} Fixing $m=1$ reproduces EABR to within 0.003 in every batch average (batch 10: 0.343 against 0.342). Batch-10 accuracy rises steadily with $m$: 0.343, 0.349, 0.361 and 0.374 for $m=1,2,5,20$. What matters is how weak the pull is; estimating it from the audits added nothing that a constant did not.
+
+\subsection{Did past audits describe the next batch?}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=.95\linewidth]{figures/evidence_diagnostics.png}
+\caption{Left: estimated pull strength (band: range over seeds). Right, evaluation-only: rank correlation with the true sensor errors of the batch being predicted.}\label{fig:evidence}
+\end{figure}
+Drift is detected at once: $\hat m$ falls from 5 to 1.6 after the first audit and to 0.8 by batch 10 (Figure~\ref{fig:evidence}). But detecting that errors have changed does not say which sensor will be best next. The correlation between $\hat r_s$ and the next batch's true errors is 0.56--0.77 for batches 4--7, 0.40 for batch 8, 0.74 for batch 9 and 0.04 for batch 10. The unaudited source errors rank sensors at least as well as the \emph{exact} errors of the previous batch in batches 4, 6 and 7 (0.85, 0.67 and 0.77 against 0.44, 0.57 and 0.69). Previous-batch errors are the better guide in batches 8 and 9. In batch 10 neither works (0.10 and $-0.06$).
+
+Better information alone would not have rescued our rule. With each batch's true errors, the EABR map gains only 0.031, 0.025 and 0.017 over uniform in batches 8--10. A much sharper map gains 0.17 in batches 8 and 9 but loses 0.10 in batch 6 and gains only 0.009 in batch 10. These oracles cover two maps, not every possible weighting.
+
+\subsection{Per-class recalls}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/per_class_recall.png}
+\caption{Recall by class and batch, mean of three seeds. A dash marks class 5, absent from batches 3--5.}\label{fig:recall}
+\end{figure}
+Every ensemble has recall 0.00 on classes 0 and 1 in batches 8--9 (Figure~\ref{fig:recall}). Some sensors do recognize them. In batch 8, only sensors 3 and 12 exceed recall 0.5 on class 0, and only sensors 1, 9 and 10 on class 1. EABR gives that last group 0.54--0.67 of uniform weight, because their \emph{average} error is high. A single average per sensor hides class-specific competence. For class 5 in batch 9 the problem is different: 99\% of rows are misclassified by all 16 sensors.
+
+\section{Discussion and Conclusion}
+\textbf{Did evidence arrive soon enough?} Soon enough to show that the source errors were out of date, but not to support useful reweighting. One audit of 30 labels revealed drift. Acting on it helped slightly in batches 7 and 9 and hurt in batch 10.
+
+\textbf{A case of misleading feedback.} Before batch 10, EABR's weights were at their least uniform. It most favoured sensor 12, the most reliable in batches 8 and 9, and nearly removed sensor 6, the least reliable in batch 8 and second least in batch 9. In batch 10 sensor 12 ranked 11th of 16 and sensor 6 ranked 4th. Accuracy was 0.342, against 0.393 for uniform weights. The audits were not wrong about the past; the past no longer described the target.
+
+\textbf{When should we stop trusting a sensor?} In these data, evidence that a sensor \emph{has} become unreliable was not sufficient. One also needs evidence that its ranking persists to the next batch. Our rule tests the first and assumes the second, and that is its main flaw. Staying close to the initial weights was as good or better overall, and the labels were more useful for refitting a classifier.
+
+\textbf{Limitations.} (i) The test comparison is exploratory (Section~\ref{sec:disclosure}). (ii) The likelihood in (4) treats 16 sensors judged on the same rows as independent, so it overstates the evidence for a small $m$. (iii) Development has one audit step, so the discount and the prior on $m$ were set by judgement, not tuned. (iv) There is one temporal sequence, and the batch-10 failure is a single event. (v) We did not vary the number of labels, so we cannot say whether more would help. A natural next step is to weight sensors by class-specific recall, or to shrink harder when consecutive audits rank sensors differently; neither was tested.
+
+\section{AI Use Statement}
+Claude Code (Anthropic, model Claude Opus 5.5) was used extensively. It proposed the EABR rule; wrote \texttt{student.py} and the analysis, verification, figure and table scripts; ran the experiments; wrote the control predictions; searched for and checked the cited literature; and drafted this report. The supplied starter code provided the classifiers, baselines and evaluation protocol. During drafting, Claude checked reported numbers against the saved outputs, which led to corrections of an earlier draft, including the disclosure in Section~\ref{sec:disclosure}.
+
+[TO COMPLETE BY THE AUTHOR(S): describe how you personally checked the code, results, citations and text.]
+
+\begin{thebibliography}{99}
+\bibitem{vergara} A. Vergara, S. Vembu, T. Ayhan, M. A. Ryan, M. L. Homer, R. Huerta. 2012. Chemical gas sensor drift compensation using classifier ensembles. \emph{Sensors and Actuators B: Chemical} 166--167, 320--329. \url{https://doi.org/10.1016/j.snb.2012.01.074}
+\bibitem{rodriguez} I. Rodriguez-Lujan, J. Fonollosa, A. Vergara, M. Homer, R. Huerta. 2014. On the calibration of sensor arrays for pattern recognition using the minimal number of experiments. \emph{Chemometrics and Intelligent Laboratory Systems} 130, 123--134. \url{https://doi.org/10.1016/j.chemolab.2013.10.012}
+\bibitem{liu} H. Liu, Z. Tang. 2013. Metal oxide gas sensor drift compensation using a dynamic classifier ensemble based on fitting. \emph{Sensors} 13(7), 9160--9173. \url{https://doi.org/10.3390/s130709160}
+\bibitem{kuncheva} L. I. Kuncheva, J. J. Rodr\'iguez. 2014. A weighted voting framework for classifiers ensembles. \emph{Knowledge and Information Systems} 38(2), 259--275. \url{https://doi.org/10.1007/s10115-012-0586-6}
+\bibitem{gama} J. Gama, I. \v{Z}liobait\.e, A. Bifet, M. Pechenizkiy, A. Bouchachia. 2014. A survey on concept drift adaptation. \emph{ACM Computing Surveys} 46(4), article 44. \url{https://doi.org/10.1145/2523813}
+\bibitem{data} UCI Machine Learning Repository. Gas Sensor Array Drift at Different Concentrations (data set). \url{https://doi.org/10.24432/C5MK6M}
+\end{thebibliography}
+
+\appendix
+\section{Supplementary material}
+\begin{table}[H]
+\centering\small
+\caption{Per-class recall on the development controls after feedback, mean of three seeds. Batch 2 has only five observations of class 5.}\label{tab:controlrecall}
+\begin{tabular}{@{}llcccccc@{}}
+\hline
+Control & Method & 0 & 1 & 2 & 3 & 4 & 5\\ \hline
+Unchanged & EABR & .02 & .97 & 1.00 & .00 & .99 & .60\\
+ & Audited loss & .02 & .97 & 1.00 & .00 & .99 & .60\\
+ & Source-weighted & .01 & .98 & 1.00 & .00 & .99 & .60\\
+ & Uniform & .02 & .98 & 1.00 & .00 & .99 & .60\\
+ & Fixed all-sensor & .96 & .92 & .61 & .00 & .84 & 1.00\\
+ & Updated all-sensor & .72 & .96 & 1.00 & .99 & .99 & 1.00\\ \hline
+Class mix & EABR & .03 & .96 & 1.00 & .00 & .99 & .65\\
+ & Audited loss & .03 & .98 & 1.00 & .00 & 1.00 & .65\\
+ & Source-weighted & .02 & .98 & 1.00 & .00 & 1.00 & .65\\
+ & Uniform & .02 & .98 & 1.00 & .00 & 1.00 & .65\\
+ & Fixed all-sensor & .97 & .96 & .63 & .00 & .82 & 1.00\\
+ & Updated all-sensor & .89 & .98 & 1.00 & 1.00 & .97 & 1.00\\ \hline
+Permutation & EABR & .01 & .95 & 1.00 & .00 & .99 & .60\\
+ & Audited loss & .01 & .96 & 1.00 & .00 & .99 & .60\\
+ & Source-weighted & .01 & .98 & 1.00 & .00 & .99 & .60\\
+ & Uniform & .01 & .96 & 1.00 & .00 & .99 & .60\\
+ & Fixed all-sensor & .91 & .85 & .26 & .02 & .41 & .80\\
+ & Updated all-sensor & .62 & .93 & .97 & .99 & .97 & .73\\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\caption{EABR minus fixed $m=20$ in balanced accuracy, by audit seed. Batch 3 is identical because no audits exist yet.}
+\begin{tabular}{@{}lccccccc@{}}
+\hline
+Seed & 4 & 5 & 6 & 7 & 8 & 9 & 10\\ \hline
+841 & $+.003$ & .000 & .000 & $+.013$ & .000 & $+.005$ & $-.033$\\
+842 & .000 & $+.008$ & $-.003$ & $+.006$ & $+.001$ & $+.005$ & $-.032$\\
+843 & .000 & .000 & $-.007$ & $+.014$ & .000 & $+.005$ & $-.032$\\ \hline
+\end{tabular}
+\end{table}
+
+\textbf{Other single-component changes} (mean balanced accuracy, batches 3--10): no recency discount 0.616; no borrowing for missing classes 0.614; the baseline's softmax map 0.613. EABR is 0.613.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.85\linewidth]{figures/chronological_ba.png}
+\caption{The main comparison of Table~\ref{tab:chron} as a plot.}
+\end{figure}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/controls.png}
+\caption{Development controls: accuracy (left) and sensor 1's weight against its measured error, one point per seed (right).}
+\end{figure}
+
+\end{document}

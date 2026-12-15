@@ -57,6 +57,7 @@ for rule, col, lab in [('eabr', C['eabr'], 'EABR estimate'), ('fixed_m20', C['fi
     s = d[d.rule == rule].groupby('batch').spearman_est_vs_true.mean()
     axes[1].plot(batches, s.values, '-o', color=col, ms=5, label=lab)
 axes[1].plot(lag.batch, lag.spearman_prev_true_vs_true, '--', color=INK, label='True error of batch t−1 (oracle lag)')
+axes[1].plot(lag.batch, lag.spearman_source_vs_true, ':', color='#6a4ce2', label='Source errors only (no audits)')
 axes[1].axhline(0, color=GREY, lw=1)
 axes[1].set(xlabel='Batch predicted', ylabel='Spearman ρ with true sensor error', ylim=(-.4, 1), title='Does past evidence rank sensors correctly?')
 axes[1].legend(fontsize=7, frameon=False, loc='lower left')
@@ -74,7 +75,7 @@ for j, (me, ph, lab, col) in enumerate([('student', 'before_feedback', 'EABR bef
                                        ('updated_all_sensor', 'after_feedback', 'Updated all-sensor', INK)]):
     v = [dm[(dm.control == c) & (dm.method == me) & (dm.phase == ph)].balanced_accuracy.mean() for c in ctrls]
     axes[0].bar(x + (j - 1.5) * wd, v, wd - .02, color=col, label=lab)
-axes[0].set(xticks=x, xticklabels=['Unchanged', 'Class mix', 'Sensor-1 perm.'], ylabel='Balanced accuracy', ylim=(0, 1), title='Development controls')
+axes[0].set(xticks=x, xticklabels=['Unchanged', 'Class mix', 'Sensor-1 perm.'], ylabel='Balanced accuracy', ylim=(0, 1.25), title='Development controls')
 axes[0].legend(fontsize=7, frameon=False, loc='upper left', ncol=2)
 for c, col, mk in zip(ctrls, [GREY, C['fixed_m20'], C['eabr']], ['o', 's', '^']):
     s = cd[cd.control == c]
@@ -89,16 +90,17 @@ fig.tight_layout(); fig.savefig(F / 'controls.png', dpi=170); plt.close(fig)
 d = pd.read_csv(R / 'test_eabr' / 'metrics.csv'); fx = pd.read_csv(R / 'test_fixedm20' / 'metrics.csv')
 fx = fx[fx.method == 'student'].assign(method='fixed_m20')
 d = pd.concat([d, fx]).replace({'student': 'eabr'})
-meths = ['eabr', 'fixed_m20', 'audited_loss', 'uniform', 'updated_all_sensor']
-fig, axes = plt.subplots(1, 5, figsize=(12, 2.8), sharey=True)
-for ax, me in zip(axes, meths):
+meths = ['eabr', 'fixed_m20', 'audited_loss', 'uniform', 'fixed_all_sensor', 'updated_all_sensor']
+fig, axes = plt.subplots(2, 3, figsize=(7.6, 4.3), sharex=True, sharey=True, constrained_layout=True)
+for ax, me in zip(axes.flat, meths):
     M = d[d.method == me].groupby('batch')[[f'recall_{c}' for c in range(6)]].mean().values
     im = ax.imshow(M.T, cmap='Blues', vmin=0, vmax=1, aspect='auto', origin='lower')
     for (i, j), v in np.ndenumerate(M):
-        ax.text(i, j, '—' if np.isnan(v) else ('1' if round(v, 2) >= 1 else f'{v:.2f}'[1:]), ha='center', va='center', fontsize=6,
+        ax.text(i, j, '—' if np.isnan(v) else ('1' if round(v, 2) >= 1 else f'{v:.2f}'[1:]), ha='center', va='center', fontsize=7.5,
                 color='white' if (not np.isnan(v) and v > .6) else INK)
-    ax.set(xticks=range(8), xticklabels=list(batches), title=me.replace('_', ' '), xlabel='Batch'); ax.grid(False)
-axes[0].set(yticks=range(6), yticklabels=[f'class {c}' for c in range(6)])
+    ax.set(xticks=range(8), xticklabels=list(batches), title={'eabr': 'EABR', 'fixed_m20': 'Fixed m = 20', 'audited_loss': 'Audited-loss', 'uniform': 'Uniform', 'fixed_all_sensor': 'Fixed all-sensor', 'updated_all_sensor': 'Updated all-sensor'}[me]); ax.grid(False)
+axes[0, 0].set(yticks=range(6), yticklabels=[f'class {c}' for c in range(6)])
+for ax in axes[1]: ax.set_xlabel('Batch')
 fig.colorbar(im, ax=axes, shrink=.8).set_label('Recall (— = class absent)')
 fig.savefig(F / 'per_class_recall.png', dpi=170, bbox_inches='tight'); plt.close(fig)
 print('figures in', F)

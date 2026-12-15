@@ -86,3 +86,16 @@ print(cm[cm.batch.isin([8, 9, 10])].round(2).to_string())
 mdev, _, _ = setup(d1['X'], d1['y']); pd2 = probabilities(mdev, d2['X']).argmax(2)
 for c in range(6):
     rec = (pd2[:, d2['y'] == c] == c).mean(1); print('dev batch2 class', c, 'best sensor recall', rec.max().round(2), 'sensors>0.5', (rec > .5).sum())
+
+# ---------- oracle weights (evaluation-only; uses each batch's TRUE errors) ----------
+from scipy.special import softmax
+from common import metrics
+orc = []
+for t in B:
+    Q = probabilities(models, B[t]['X']); y = B[t]['y']
+    for tag, w in [('uniform', np.ones(16) / 16), ('true_errors_logodds_map', S.map_weights(TE[t])),
+                   ('true_errors_softmax20', softmax(-20 * TE[t]))]:
+        orc.append(dict(batch=t, weights=tag, balanced_accuracy=metrics(
+            y, np.einsum('s,snc->nc', w, Q).argmax(1), range(6))['balanced_accuracy']))
+orc = pd.DataFrame(orc); orc.to_csv(OUT / 'oracle_weights.csv', index=False)
+print(orc.pivot(index='weights', columns='batch', values='balanced_accuracy').round(3).to_string())
