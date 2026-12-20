@@ -29,8 +29,7 @@ python verify_p2.py
 
 It should print `PASS: 11 data checksums, batch shapes, audit streams and both controls.`
 It checks the Project 2 data against the checksums in `MANIFEST.json`, the audit streams and
-both development controls. Use it instead of the starter `verify.py`, which stops with
-`FileNotFoundError` because this folder only contains the Project 2 data.
+both development controls.
 
 ## 3. Reproduce all results
 
@@ -109,35 +108,25 @@ described in the report.
 | `results/*/audit_*.npz`, `results/dev_eabr/control_*.npz` | records written by the starter runner of what was revealed; `analysis_p2.py` reads the control files |
 | `results/analysis/` | diagnostics from `analysis_p2.py` |
 | `results/report_tables.txt` | every number used in the report's tables |
-| `report/figures/` | the five report figures |
-| `report/predictions.md` | the control predictions, as first written |
+| `report/figures/` | the five report figures, created by `make_report_figures.py` |
 
 Some files in `results/analysis/` (true per-sensor errors, oracle weights, rank correlations)
 use the true labels of each batch. They are evaluation-only: no part of `weights()` reads them.
 
-## 5. Build the report
-
-The report source is `report/main.tex`, which includes the cover sheet. Build it with pdfLaTeX,
-either by uploading the `report/` folder to Overleaf or locally (run it twice so the
-cross-references update):
-
-```
-cd report
-pdflatex main.tex
-pdflatex main.tex
-```
-
-## 6. Files
+## 5. Files
 
 | File | Origin | Purpose |
 |---|---|---|
 | `project2_sensor_drift/student.py` | ours | EABR weighting rule |
 | `analysis_p2.py`, `make_report_figures.py`, `make_report_tables.py`, `verify_p2.py` | ours | diagnostics, figures, tables and data check |
-| `report/` | ours | report source, figures and PDF |
+| `results/` | ours | saved outputs of every command above |
 | `project2_sensor_drift/data/` | starter kit | the 10 gas-sensor batches and the fixed audit streams |
 | `run.py`, `p2.py`, `common.py` | starter kit | classifiers, baselines, audit protocol and controls |
-| `requirements.txt`, `MANIFEST.json`, `SPECIFICATIONS.txt`, `DATA_SOURCES.txt`, `data_provenance.json`, `environment_tested.txt`, `release_checks.json` | starter kit | dependencies, checksums, fixed settings and data attribution |
-| `verify.py`, `prepare_data.py`, `make_figures.py`, `START_HERE.ipynb` | starter kit | not needed to reproduce our results |
+| `requirements.txt`, `MANIFEST.json` | starter kit | package versions and data checksums |
+| `SPECIFICATIONS.txt`, `DATA_SOURCES.txt` | starter kit | fixed experimental settings and data attribution |
+
+Only the Project 2 files of the course starter kit are included; the rest are not needed to
+reproduce these results.
 
 Data: Gas Sensor Array Drift at Different Concentrations (A. Vergara, UCI Machine Learning
 Repository, https://doi.org/10.24432/C5MK6M), as prepared by the course; see `DATA_SOURCES.txt`
