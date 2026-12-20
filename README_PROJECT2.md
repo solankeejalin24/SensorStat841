@@ -1,7 +1,7 @@
 # Project 2: reproducing the results
 
-The method is `weights()` in `project2_sensor_drift/student.py`. The report source is
-`report/main.tex`. `README.txt` is the original starter-kit README.
+The method is `weights()` in `project2_sensor_drift/student.py`. `README.txt` is the original
+starter-kit README.
 
 Tested with Python 3.13.14, numpy 2.2.4, scipy 1.15.2, scikit-learn 1.6.1 (CPU only).
 The whole sequence takes a few minutes.
@@ -53,8 +53,3 @@ python analysis_p2.py && python make_report_figures.py && python make_report_tab
 | `results/report_tables.txt` | saved output of `make_report_tables.py` |
 | `report/figures/` | report figures |
 | `report/predictions.md` | control predictions, as first written (see Section 3.4 of the report for what had been seen) |
-
-## Building the report
-
-Upload the `report/` folder to Overleaf with `main.tex` as the main document (pdfLaTeX),
-or run `pdflatex main.tex` twice inside `report/`.

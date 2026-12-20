@@ -1,4 +1,4 @@
-"""Print the tables used in report/main.tex (reads results/)."""
+"""Print the tables used in the report (reads results/)."""
 import json, numpy as np, pandas as pd
 pd.set_option('display.width', 250); R = 'results/'
 d = pd.read_csv(R + 'test_eabr/metrics.csv').replace({'student': 'EABR'})
